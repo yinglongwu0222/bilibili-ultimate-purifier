@@ -1,0 +1,22 @@
+# 系统与编辑器文件
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 防止误提交个人截图、日志与个人配置备份
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.log
+*.bak
+*.tmp
+*backup*.json
+*备份*.json
+.env
+.env.*
+node_modules/
