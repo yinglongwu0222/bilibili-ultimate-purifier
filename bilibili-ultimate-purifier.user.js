@@ -1,9 +1,13 @@
 // ==UserScript==
-// @name         B站终极净化引擎（零重复推荐 · WBI真翻页并发补位 · 原生直连反馈）
+// @name         Bilibili Ultimate Purifier — Zero-Duplicate Feed · WBI Paging Refill · Native Feedback
+// @name:zh-CN   B站终极净化引擎（零重复推荐 · WBI真翻页并发补位 · 原生直连反馈）
+// @name:zh      B站终极净化引擎（零重复推荐 · WBI真翻页并发补位 · 原生直连反馈）
 // @namespace    https://github.com/bili-purifier/bilibili-ultimate-purifier
-// @version      7.0.0
+// @version      7.1.0
 // @license      CC-BY-NC-SA-4.0
-// @description  面向中国用户的 B站 网页端全功能纯净过滤与原生负反馈脚本（开源非商用）：五重零重复推荐引擎（WBI 真翻页并发补位 + 废除重复回填 + 并发原子占位 + 首屏入库 + 物理去重墙）；视频底部双极简快捷按钮（× 内容不感兴趣 / ⊘ 不想看此UP主）直连 B站 官方反馈接口，不占 1000 官方黑名单且支持官方真撤销（Alt+Z）；支持播放量与时长区间过滤、正则关键词、本地无限 UP 主屏蔽、去广告与充电专属、跨标签页同步与配置备份；播放页零网络钩子、真水合闸门、零顶栏冲突、弹幕零观测损耗
+// @description  Full-featured Bilibili web feed purifier & native negative feedback engine (EN/ZH bilingual, open-source non-commercial): 5-layer zero-duplicate recommendation engine (WBI signed paging refill, zero duplicate fallback, atomic concurrency reservation, initial SSR indexing, DOM dedup wall); dual quick-action buttons (× Not Interested / ⊘ Mute Creator) wired directly to Bilibili's official feedback API with true undo (Alt+Z) without consuming the 1,000-slot official blocklist; view & duration range filters, regex keywords, unlimited local creator blocklist, ad & charging-exclusive removal, cross-tab sync, JSON backup; zero network hooks & true hydration gate on video pages.
+// @description:zh-CN  B站网页端全功能纯净过滤与原生负反馈脚本（中英双语自适应 · 开源非商用）：五重零重复推荐引擎（WBI 真翻页并发补位 + 废除重复回填 + 并发原子占位 + 首屏入库 + 物理去重墙）；视频底部双极简快捷按钮（× 内容不感兴趣 / ⊘ 不想看此UP主）直连 B站 官方反馈接口，不占 1000 官方黑名单且支持官方真撤销（Alt+Z）；支持播放量与时长区间过滤、正则关键词、本地无限 UP 主屏蔽、去广告与充电专属、跨标签页同步与配置备份；播放页零网络钩子、真水合闸门、零顶栏冲突、弹幕零观测损耗
+// @description:zh     B站网页端全功能纯净过滤与原生负反馈脚本（中英双语自适应 · 开源非商用）：五重零重复推荐引擎（WBI 真翻页并发补位 + 废除重复回填 + 并发原子占位 + 首屏入库 + 物理去重墙）；视频底部双极简快捷按钮（× 内容不感兴趣 / ⊘ 不想看此UP主）直连 B站 官方反馈接口，不占 1000 官方黑名单且支持官方真撤销（Alt+Z）；支持播放量与时长区间过滤、正则关键词、本地无限 UP 主屏蔽、去广告与充电专属、跨标签页同步与配置备份；播放页零网络钩子、真水合闸门、零顶栏冲突、弹幕零观测损耗
 // @author       B站净化引擎开源社区
 // @homepageURL  https://github.com/yinglongwu0222/bilibili-ultimate-purifier
 // @supportURL   https://github.com/yinglongwu0222/bilibili-ultimate-purifier/issues
@@ -15,6 +19,7 @@
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
+// @grant        GM_unregisterMenuCommand
 // @grant        GM_addValueChangeListener
 // @grant        unsafeWindow
 // @run-at       document-start
@@ -30,7 +35,7 @@
 
     // ==================== 0. 常量、配置校验与多版本无缝继承 ====================
 
-    const VERSION = '7.0.0';
+    const VERSION = '7.1.0';
     const STORAGE_MISSING = '__BILI_ULT_MISSING_SENTINEL__';
     const KEY_CONFIG = 'bili_ult7_config';
     const KEY_UPS = 'bili_ult7_ups';
@@ -39,7 +44,10 @@
     const KEY_DOCK = 'bili_ult7_dockPos';
     const KEY_WBI = 'bili_ult7_wbi';
 
+    const VALID_UI_LANGS = new Set(['auto', 'en', 'zh']);
+
     const DEFAULT_CONFIG = Object.freeze({
+        uiLang: 'auto',           // 界面语言：'auto'=跟随系统, 'en'=English, 'zh'=简体中文
         enabled: true,
         minViews: 10000,          // 最低播放量（0=不限）
         unit: 10000,              // 10000=万, 1000=千, 1=次
@@ -56,6 +64,330 @@
         syncMuteUpLocal: true,    // 点「不想看此UP主」时同时记入本地无限过滤表（不占1000官方黑名单）
         autoCollapseMask: true,   // 提交反馈后自动收起卡片保持网格无空洞
     });
+
+    const I18N = Object.freeze({
+        en: Object.freeze({
+            appTitle: 'Bilibili Ultimate Purifier',
+            closeTitle: 'Close (Esc)',
+            dockTitle: 'Click to open panel (Drag to move · Alt+B toggle · Alt+Z undo)',
+            tabFilter: 'Filter & Refill',
+            tabClean: 'Purify & Quick',
+            tabLists: 'Lists & Setup',
+
+            badgePurifyOnly: 'Purify · Dup {dup} · Ads {ad}',
+            badgeDisabled: 'Bilibili Filter: Off',
+            badgeRefilling: '≥{views} · Refilling...',
+            badgeAnyViews: 'Any views',
+            badgeMinViews: '≥{views}',
+            badgeFiltered: 'Hid {count}',
+            badgeDups: 'Dup {count}',
+            badgeCooling: 'CD {sec}s',
+
+            diagDedup: 'Dedup',
+            diagWbiRefill: 'WBI Pages',
+            diagPool: 'Pool',
+            diagNativeApi: 'Native API',
+            diagAdChargeNonVid: 'Ad/Chg/Other',
+            diagShortcuts: 'Keys',
+
+            unlimited: 'Any',
+            durHours: '{prefix}{n}h',
+            durMins: '{prefix}{n}m',
+            unitSelectTitle: 'Select view unit',
+            unit10k: '×10K',
+            unit1k: '×1K',
+            unit1: '×1',
+            viewsPlaceholder: '0 = Any',
+            btnApply: 'Apply',
+            presetAny: 'Any',
+            preset5k: '5K',
+            preset10k: '10K',
+            preset50k: '50K',
+            preset100k: '100K',
+            preset500k: '500K',
+
+            swMasterTitle: 'Enable View / Duration Filter & Zero-Dup Refill',
+            swMasterSub: 'WBI signed concurrent paging + 5-layer dedup guard',
+            lblMinViews: 'Minimum Views (0 = Unlimited)',
+            lblMinDuration: 'Minimum Duration (filter short filler)',
+            lblMaxDuration: 'Maximum Duration (filter long VODs)',
+            swKeepFollowed: 'Keep videos from followed creators',
+            swFilterVideoPage: 'Also filter video-page sidebar recommendations',
+            btnRollRefresh: '↻ Refresh Feed',
+            btnRescanSidebar: '↻ Rescan Sidebar',
+            btnClearDedupPool: '🧹 Clear Dedup Pool',
+
+            swQuickActionsTitle: 'Show native quick-action buttons on cards',
+            swQuickActionsSub: 'Calls official feedback API without using the 1,000-slot blocklist',
+            swDualBtnTitle: 'Dual-button mode (× Not Interested + ⊘ Mute Creator)',
+            swDualBtnSub: 'When off, collapses to × only (right-click or Shift+click mutes creator)',
+            swSyncUpLocalTitle: 'Sync ⊘ to local unlimited creator blocklist',
+            swSyncUpLocalSub: 'Applies instantly across tabs beyond official blocklist limits',
+            swCollapseMaskTitle: 'Auto-collapse card after feedback',
+            swCollapseMaskSub: 'Eliminates grid gaps to keep the layout neat',
+            swDecommTitle: 'De-commercialize content area (ads / promos / sidebar)',
+            swDecommSub: 'Strictly scoped to feed & sidebar — never touches top navbar',
+            swBlockNonVideoTitle: 'Hide Live / Anime / Article / Course cards',
+            swBlockNonVideoSub: 'Toggle off to restore immediately',
+            swBlockChargingTitle: 'Block Charging-Exclusive paid videos',
+            swHideCarouselTitle: 'Hide homepage top-left banner carousel',
+
+            lblKwList: 'Title Keywords / Regex (click to remove)',
+            kwPlaceholder: 'Keyword or /regex/i, press Enter',
+            btnAdd: 'Add',
+            kwEmpty: 'No blocked keywords yet (plain text or /regex/i supported)',
+            kwChipTitleRegex: 'Regex rule · Click to remove',
+            kwChipTitleText: 'Click to remove',
+
+            lblUpList: 'Local Unlimited Creator Blocklist (click to remove)',
+            upPlaceholder: 'Search or paste space URL / UID / name + Enter',
+            btnBlock: 'Block',
+            upEmpty: 'No local blocked creators yet (click ⊘ on cards to report & optionally add here)',
+            upNoMatch: 'No matching creators found',
+            upChipTitleWithUid: 'UID: {mid} · Click to unblock locally',
+            upChipTitleNoUid: 'Click to unblock locally',
+            upMoreHidden: '… {count} more hidden — type to filter',
+
+            btnUndo: '↺ Undo Feedback',
+            btnUndoCount: '↺ Undo ({count})',
+            btnUndoTitle: 'Undo latest × / ⊘ feedback (Alt+Z)',
+            btnClearHistory: '🗑 Clear × History',
+            btnExport: 'Export JSON',
+            btnImport: 'Import JSON',
+            btnResetDefaults: 'Reset Prefs',
+
+            lblLanguage: 'Interface Language',
+            langAuto: 'Auto',
+            langActiveAutoEn: 'System: EN',
+            langActiveAutoZh: 'System: 中文',
+            langActiveEn: 'EN',
+            langActiveZh: '中文',
+
+            qbtnNotInterestedAria: 'Not Interested',
+            qbtnNotInterestedTitle: 'Native feedback: Not Interested\n(Right-click or Shift+click: Mute Creator · Alt+Z Undo)',
+            qbtnMuteUpAria: 'Mute Creator',
+            qbtnMuteUpTitle: 'Native feedback: Mute Creator (does not use 1,000-slot official blocklist · Alt+Z Undo)',
+
+            toastUndo: 'Undo',
+            toastUndoTitle: 'Undo this feedback (Alt+Z)',
+            toastEmptyBatch: 'Strict filters left no fresh videos. Try lowering thresholds or refreshing.',
+            toastNoUndo: 'No feedback action to undo',
+            toastUndoneServer: '↺ Feedback withdrawn from Bilibili',
+            toastUndoneLocal: '↺ Restored hidden video',
+            labelNotInterested: 'Not Interested',
+            labelMuteUp: 'Mute Creator',
+            labelMuteUpNamed: 'Mute Creator · {name}',
+            toastFeedbackSending: 'Submitting "{label}" to Bilibili...',
+            toastFeedbackExtra: ' ({count} cards cleared)',
+            toastFeedbackOfficialOk: '✓ Official feedback sent: "{label}"{extra}',
+            toastFeedbackUnauth: 'Not logged in · Hidden locally: "{label}"{extra}',
+            toastFeedbackLocalOnly: 'Hidden locally: "{label}"{extra}',
+            toastDockReset: 'Floating dock reset to bottom-left',
+            toastPoolCleared: 'Dedup history & refill pool cleared',
+            backupFilename: 'bilibili-purifier-backup-{date}.json',
+            toastExportOk: '✓ Exported settings & blocklists backup JSON',
+            toastImportOk: '✓ Imported ({ups} creators / {kws} keywords)',
+            toastImportFail: 'Import failed: invalid backup JSON format',
+            toastUpAdded: 'Added to local blocklist: {target}',
+            toastSidebarRescanned: 'Video-page sidebar recommendations rescanned',
+            toastDismissedCleared: 'Cleared dismissed video history',
+            toastResetDefaults: 'Default filter settings restored (blocklists preserved)',
+            toastAddFailed: 'Failed to add rule',
+
+            kwErrEmpty: 'Keyword cannot be empty',
+            kwErrRegexTooLong: 'Regex pattern is too long (≤140 chars)',
+            kwErrRegexSyntax: 'Invalid regular expression syntax',
+            kwErrDuplicate: 'Keyword rule already exists',
+
+            apiErrNotLoggedIn: 'Not logged in',
+            apiErrMissingAid: 'Missing video ID',
+            apiErrTimeout: 'Request timed out',
+            apiErrNetwork: 'Network error',
+
+            menuOpenPanel: '⚙ Open Bilibili Ultimate Purifier (Alt+B)',
+            menuUndoFeedback: '↺ Undo Last × / ⊘ Feedback (Alt+Z)',
+            menuClearDedup: '🧹 Clear Dedup History & Refill Pool',
+            menuResetDock: '📍 Reset Floating Dock Position',
+            menuClearDismissed: '🗑 Clear Dismissed (×) Video History',
+        }),
+        zh: Object.freeze({
+            appTitle: 'B站终极净化引擎',
+            closeTitle: '关闭（Esc）',
+            dockTitle: '点击打开设置（按住拖动 · Alt+B 开关 · Alt+Z 撤销）',
+            tabFilter: '筛选补位',
+            tabClean: '净化快捷',
+            tabLists: '屏蔽与设置',
+
+            badgePurifyOnly: 'B站纯净化 · 去重{dup} 广{ad}',
+            badgeDisabled: 'B站过滤: 已关闭',
+            badgeRefilling: '≥{views} · 智能补位中...',
+            badgeAnyViews: '不限播',
+            badgeMinViews: '≥{views}',
+            badgeFiltered: '滤{count}',
+            badgeDups: '重{count}',
+            badgeCooling: '冷却{sec}秒',
+
+            diagDedup: '已去重',
+            diagWbiRefill: '真翻页',
+            diagPool: '余数池',
+            diagNativeApi: '官方反馈',
+            diagAdChargeNonVid: '广/充/非',
+            diagShortcuts: '快捷键',
+
+            unlimited: '不限',
+            durHours: '{prefix}{n}时',
+            durMins: '{prefix}{n}分',
+            unitSelectTitle: '选择单位',
+            unit10k: '万',
+            unit1k: '千',
+            unit1: '次',
+            viewsPlaceholder: '填0不限',
+            btnApply: '应用',
+            presetAny: '不限',
+            preset5k: '5千',
+            preset10k: '1万',
+            preset50k: '5万',
+            preset100k: '10万',
+            preset500k: '50万',
+
+            swMasterTitle: '启用播放量 / 时长过滤与零重复补位',
+            swMasterSub: 'WBI 真翻页并发补位 + 五重零重复保护',
+            lblMinViews: '最低播放量（0 为不限）',
+            lblMinDuration: '最短时长（过滤短水视频）',
+            lblMaxDuration: '最长时长（过滤超长录播）',
+            swKeepFollowed: '保留「已关注」UP主的视频',
+            swFilterVideoPage: '同时过滤播放页右侧推荐',
+            btnRollRefresh: '↻ 立即换一换',
+            btnRescanSidebar: '↻ 重新扫描侧栏',
+            btnClearDedupPool: '🧹 清空去重缓冲池',
+
+            swQuickActionsTitle: '底部显示原生快捷按钮',
+            swQuickActionsSub: '直连官方反馈接口，不占 1000 黑名单',
+            swDualBtnTitle: '双按钮模式（× 不感兴趣 + ⊘ 不想看此UP主）',
+            swDualBtnSub: '关闭则折叠为单按钮 ×（右键屏蔽UP）',
+            swSyncUpLocalTitle: '点 ⊘ 同步记入本地无限 UP 过滤表',
+            swSyncUpLocalSub: '跨标签页即时生效，突破官方黑名单上限',
+            swCollapseMaskTitle: '提交反馈后自动收起卡片',
+            swCollapseMaskSub: '消除网格空洞，保持整齐排列',
+            swDecommTitle: '内容区去商业化（广告 / 推广 / 侧栏推流）',
+            swDecommSub: '严格限定内容区，绝不触碰顶栏',
+            swBlockNonVideoTitle: '过滤直播 / 番剧 / 专栏 / 课堂卡片',
+            swBlockNonVideoSub: '关闭后可即时恢复显示',
+            swBlockChargingTitle: '屏蔽「充电专属」付费视频',
+            swHideCarouselTitle: '隐藏首页左上角大轮播图',
+
+            lblKwList: '标题关键词 / 正则屏蔽（点击移除）',
+            kwPlaceholder: '关键词或 /正则/i 后回车',
+            btnAdd: '添加',
+            kwEmpty: '暂无屏蔽词（支持普通文本或 /正则/i 语法）',
+            kwChipTitleRegex: '正则规则 · 点击移除',
+            kwChipTitleText: '点击移除',
+
+            lblUpList: '本地无限 UP 主过滤表（点击解除）',
+            upPlaceholder: '筛选已有 UP 或粘贴主页/UID/昵称 回车添加',
+            btnBlock: '拉黑',
+            upEmpty: '暂无本地过滤 UP 主（点视频底部 ⊘ 走官方推荐反馈并可选记入此处）',
+            upNoMatch: '未找到匹配的 UP 主',
+            upChipTitleWithUid: 'UID: {mid} · 点击解除本地过滤',
+            upChipTitleNoUid: '点击解除本地过滤',
+            upMoreHidden: '… 另有 {count} 位，请输入关键词筛选',
+
+            btnUndo: '↺ 撤销反馈',
+            btnUndoCount: '↺ 撤销反馈 ({count})',
+            btnUndoTitle: '撤销最近一次 × / ⊘ 反馈（Alt+Z）',
+            btnClearHistory: '🗑 清空 × 历史',
+            btnExport: '导出备份',
+            btnImport: '导入备份',
+            btnResetDefaults: '恢复默认',
+
+            lblLanguage: '界面语言',
+            langAuto: '跟随系统',
+            langActiveAutoEn: '系统: EN',
+            langActiveAutoZh: '系统: 中文',
+            langActiveEn: 'EN',
+            langActiveZh: '中文',
+
+            qbtnNotInterestedAria: '内容不感兴趣',
+            qbtnNotInterestedTitle: '一键原生：内容不感兴趣\n（右键或 Shift+点击：不想看此UP主 · Alt+Z 撤销）',
+            qbtnMuteUpAria: '不想看此UP主',
+            qbtnMuteUpTitle: '一键原生：不想看此UP主（不占1000官方黑名单 · Alt+Z 撤销）',
+
+            toastUndo: '撤销',
+            toastUndoTitle: '撤销本次反馈（Alt+Z）',
+            toastEmptyBatch: '当前筛选较严，本批暂无新推荐视频，可调低阈值或再次换一换',
+            toastNoUndo: '暂无可撤销的反馈操作',
+            toastUndoneServer: '↺ 已向 B站 官方撤回反馈',
+            toastUndoneLocal: '↺ 已恢复显示该视频',
+            labelNotInterested: '内容不感兴趣',
+            labelMuteUp: '不想看此UP主',
+            labelMuteUpNamed: '不想看此UP主 · {name}',
+            toastFeedbackSending: '正在直连官方提交「{label}」...',
+            toastFeedbackExtra: '（同屏清理 {count} 条）',
+            toastFeedbackOfficialOk: '✓ 已走官方原生「{label}」{extra}',
+            toastFeedbackUnauth: '未登录 · 已本地隐藏「{label}」{extra}',
+            toastFeedbackLocalOnly: '已本地隐藏「{label}」{extra}',
+            toastDockReset: '已重置悬浮胶囊到左下角',
+            toastPoolCleared: '已清空去重记录与余数缓冲池',
+            backupFilename: 'B站净化引擎配置备份-{date}.json',
+            toastExportOk: '✓ 已导出配置与黑名单备份 JSON',
+            toastImportOk: '✓ 导入成功（UP {ups} / 关键词 {kws}）',
+            toastImportFail: '导入失败：JSON 备份文件格式无效',
+            toastUpAdded: '已加入本地过滤：{target}',
+            toastSidebarRescanned: '已重新扫描播放页推荐列表',
+            toastDismissedCleared: '已清空不感兴趣视频历史',
+            toastResetDefaults: '已恢复默认过滤设置（黑名单保留）',
+            toastAddFailed: '添加失败',
+
+            kwErrEmpty: '关键词不能为空',
+            kwErrRegexTooLong: '正则表达式过长（≤140字符）',
+            kwErrRegexSyntax: '正则表达式语法错误',
+            kwErrDuplicate: '该屏蔽词已存在',
+
+            apiErrNotLoggedIn: '未登录',
+            apiErrMissingAid: '缺少稿件ID',
+            apiErrTimeout: '超时',
+            apiErrNetwork: '网络异常',
+
+            menuOpenPanel: '⚙ 打开 B站终极净化引擎（Alt+B）',
+            menuUndoFeedback: '↺ 撤销上一次 × / ⊘ 反馈（Alt+Z）',
+            menuClearDedup: '🧹 清空去重记录与余数池',
+            menuResetDock: '📍 重置悬浮胶囊位置',
+            menuClearDismissed: '🗑 清空已点 × 屏蔽的视频历史',
+        }),
+    });
+
+    function detectSystemLocale() {
+        const candidates = (typeof navigator !== 'undefined' && Array.isArray(navigator.languages) && navigator.languages.length > 0)
+            ? navigator.languages
+            : [typeof navigator !== 'undefined' ? (navigator.language || navigator.userLanguage || '') : ''];
+        for (const raw of candidates) {
+            const tag = String(raw || '').trim().toLowerCase();
+            if (!tag) continue;
+            return tag.startsWith('zh') ? 'zh' : 'en';
+        }
+        return 'en';
+    }
+
+    function resolveUiLocale() {
+        if (typeof config !== 'undefined' && config && (config.uiLang === 'en' || config.uiLang === 'zh')) {
+            return config.uiLang;
+        }
+        return detectSystemLocale();
+    }
+
+    function t(key, vars = null) {
+        const locale = resolveUiLocale();
+        const dict = I18N[locale] || I18N.en;
+        let text = Object.prototype.hasOwnProperty.call(dict, key)
+            ? dict[key]
+            : (Object.prototype.hasOwnProperty.call(I18N.en, key) ? I18N.en[key] : key);
+        if (vars && typeof vars === 'object') {
+            for (const [k, v] of Object.entries(vars)) {
+                text = text.replaceAll(`{${k}}`, String(v ?? ''));
+            }
+        }
+        return text;
+    }
 
     const VALID_UNITS = new Set([1, 1000, 10000]);
     const ACTIONS_CLASS = 'bili-ult-actions-wrap';
@@ -111,11 +443,14 @@
 
     function sanitizeConfig(raw) {
         const src = raw && typeof raw === 'object' ? raw : {};
+        const rawUiLang = typeof src.uiLang === 'string' ? src.uiLang.trim().toLowerCase() : '';
+        const uiLang = VALID_UI_LANGS.has(rawUiLang) ? rawUiLang : DEFAULT_CONFIG.uiLang;
         const unit = Number(src.unit);
         const minDuration = clampNonNegInt(src.minDuration, DEFAULT_CONFIG.minDuration);
         let maxDuration = clampNonNegInt(src.maxDuration, DEFAULT_CONFIG.maxDuration);
         if (maxDuration > 0 && minDuration > 0 && maxDuration < minDuration) maxDuration = 0;
         return {
+            uiLang,
             enabled: src.enabled !== undefined ? Boolean(src.enabled) : DEFAULT_CONFIG.enabled,
             minViews: clampNonNegInt(src.minViews, DEFAULT_CONFIG.minViews),
             unit: VALID_UNITS.has(unit) ? unit : DEFAULT_CONFIG.unit,
@@ -147,6 +482,7 @@
             def
         );
         return sanitizeConfig({
+            uiLang: DEFAULT_CONFIG.uiLang,
             enabled: legacy('enabled', DEFAULT_CONFIG.enabled),
             minViews: legacy('minViews', DEFAULT_CONFIG.minViews),
             unit: legacy('unit', DEFAULT_CONFIG.unit),
@@ -380,6 +716,7 @@
     let domInitialized = false;
     let globalListenersBound = false;
     let allowVideoPageChildInject = true;
+    let registeredMenuIds = [];
 
     const domFallbackQueue = [];
     const inFlightWrappers = new WeakSet();
@@ -473,14 +810,26 @@
     }
 
     function saveConfig(patch, shouldRefreshTop = false) {
+        const prevUiLang = config.uiLang;
+        const prevLocale = resolveUiLocale();
         config = sanitizeConfig({ ...config, ...patch });
         persistConfig();
-        filterVersion++;
-        purgePoolByCurrentRules();
+        const langChanged = config.uiLang !== prevUiLang || resolveUiLocale() !== prevLocale;
+        const patchKeys = patch && typeof patch === 'object' ? Object.keys(patch) : [];
+        const onlyUiLang = patchKeys.length > 0 && patchKeys.every((k) => k === 'uiLang');
+        if (!onlyUiLang) {
+            filterVersion++;
+            purgePoolByCurrentRules();
+        }
+        if (langChanged) {
+            refreshUiForLocaleChange();
+        }
         if (domInitialized) {
             syncRootClasses();
             syncPanelControls();
-            runDomSweep(true);
+            if (!onlyUiLang) {
+                runDomSweep(true);
+            }
             updateBadgeText();
             if (shouldRefreshTop && config.enabled && isHomePage() && window.scrollY < 450) {
                 triggerRollRefresh();
@@ -496,9 +845,15 @@
                 try {
                     const parsed = typeof newVal === 'string' ? JSON.parse(newVal) : newVal;
                     if (!parsed || typeof parsed !== 'object') return;
+                    const prevUiLang = config.uiLang;
+                    const prevLocale = resolveUiLocale();
                     config = sanitizeConfig(parsed);
+                    const langChanged = config.uiLang !== prevUiLang || resolveUiLocale() !== prevLocale;
                     filterVersion++;
                     purgePoolByCurrentRules();
+                    if (langChanged) {
+                        refreshUiForLocaleChange();
+                    }
                     if (domInitialized) {
                         syncRootClasses();
                         syncPanelControls();
@@ -1015,8 +1370,8 @@
 
     async function callOfficialDislikeApi(meta, wantMuteUp, cancel = false) {
         const csrf = getBiliJct();
-        if (!csrf) return { ok: false, code: -101, msg: '未登录' };
-        if (!meta || !meta.aid) return { ok: false, code: -400, msg: '缺少稿件ID' };
+        if (!csrf) return { ok: false, code: -101, msg: t('apiErrNotLoggedIn') };
+        if (!meta || !meta.aid) return { ok: false, code: -400, msg: t('apiErrMissingAid') };
 
         const reasonId = wantMuteUp ? '4' : '1';
         const path = cancel
@@ -1051,7 +1406,7 @@
             const json = await res.json();
             return { ok: Boolean(json && json.code === 0), code: json?.code ?? -1, msg: json?.message || '' };
         } catch (err) {
-            return { ok: false, code: -1, msg: err?.name === 'AbortError' ? '超时' : (err?.message || '网络异常') };
+            return { ok: false, code: -1, msg: err?.name === 'AbortError' ? t('apiErrTimeout') : (err?.message || t('apiErrNetwork')) };
         } finally {
             if (timer) clearTimeout(timer);
         }
@@ -1089,7 +1444,13 @@
     }
 
     function formatViews(num) {
-        if (!num || num <= 0) return '不限';
+        if (!num || num <= 0) return t('unlimited');
+        if (resolveUiLocale() === 'en') {
+            if (num >= 1000000000) return `${+(num / 1000000000).toFixed(2)}B`;
+            if (num >= 1000000) return `${+(num / 1000000).toFixed(2)}M`;
+            if (num >= 1000) return `${+(num / 1000).toFixed(num % 1000 === 0 ? 0 : 1)}K`;
+            return String(num);
+        }
         if (num >= 100000000) return +(num / 100000000).toFixed(2) + '亿';
         if (num >= 10000) return +(num / 10000).toFixed(2) + '万';
         if (num >= 1000 && num % 1000 === 0) return (num / 1000) + '千';
@@ -1097,9 +1458,9 @@
     }
 
     function formatDurationShort(sec, prefix = '≥') {
-        if (!sec || sec <= 0) return '不限';
-        if (sec >= 3600 && sec % 3600 === 0) return `${prefix}${sec / 3600}时`;
-        return `${prefix}${Math.round(sec / 60)}分`;
+        if (!sec || sec <= 0) return t('unlimited');
+        if (sec >= 3600 && sec % 3600 === 0) return t('durHours', { prefix, n: sec / 3600 });
+        return t('durMins', { prefix, n: Math.round(sec / 60) });
     }
 
     function toInputNumber(views, unit) {
@@ -1427,7 +1788,7 @@
 
             if (result.length === 0 && (droppedThisBatch > 0 || dupsThisBatch > 0) && domInitialized && Date.now() - lastEmptyBatchToastTs > 15000) {
                 lastEmptyBatchToastTs = Date.now();
-                showToast('当前筛选较严，本批暂无新推荐视频，可调低阈值或再次换一换', { tone: 'warn', duration: 3000 });
+                showToast(t('toastEmptyBatch'), { tone: 'warn', duration: 3000 });
             }
 
             // 若既无过滤又无重复且条数不变，则零拷贝返回原始响应
@@ -1943,15 +2304,15 @@
 
     function addBlockedKeyword(kw) {
         const clean = String(kw || '').trim();
-        if (!clean) return { ok: false, reason: 'empty' };
+        if (!clean) return { ok: false, reason: t('kwErrEmpty') };
         const rm = clean.match(REGEX_LITERAL_RE);
         if (rm) {
-            if (rm[1].length > 140) return { ok: false, reason: '正则表达式过长（≤140字符）' };
+            if (rm[1].length > 140) return { ok: false, reason: t('kwErrRegexTooLong') };
             try { new RegExp(rm[1], (rm[2] || '').replace(/[gy]/g, '') || 'i'); }
-            catch (_) { return { ok: false, reason: '正则表达式语法错误' }; }
+            catch (_) { return { ok: false, reason: t('kwErrRegexSyntax') }; }
         }
         if (blockedKeywords.some((x) => x.toLowerCase() === clean.toLowerCase())) {
-            return { ok: false, reason: '该屏蔽词已存在' };
+            return { ok: false, reason: t('kwErrDuplicate') };
         }
         blockedKeywords.unshift(clean);
         if (blockedKeywords.length > MAX_BLOCKED_KW) blockedKeywords.length = MAX_BLOCKED_KW;
@@ -2010,7 +2371,7 @@
                 return true;
             }
         }
-        showToast('暂无可撤销的反馈操作', { tone: 'warn', duration: 1600 });
+        showToast(t('toastNoUndo'), { tone: 'warn', duration: 1600 });
         return false;
     }
 
@@ -2039,7 +2400,7 @@
             const nu = findNativeUndoButton(record.primaryCard);
             if (nu) { safeClick(nu); serverUndone = true; }
         }
-        showToast(serverUndone ? '↺ 已向 B站 官方撤回反馈' : '↺ 已恢复显示该视频', { tone: 'success', duration: 2000 });
+        showToast(serverUndone ? t('toastUndoneServer') : t('toastUndoneLocal'), { tone: 'success', duration: 2000 });
     }
 
     async function triggerNativeQuickFeedback(card, btn, wantMuteUp) {
@@ -2064,8 +2425,8 @@
         if (meta.ckey) addDismissedKey(meta.ckey);
 
         const initLabel = wantMuteUp
-            ? (meta.upName ? `不想看此UP主 · ${meta.upName}` : '不想看此UP主')
-            : '内容不感兴趣';
+            ? (meta.upName ? t('labelMuteUpNamed', { name: meta.upName }) : t('labelMuteUp'))
+            : t('labelNotInterested');
 
         const record = {
             meta,
@@ -2079,7 +2440,7 @@
         };
 
         pushUndoStack(record);
-        record.toast = showToast(`正在直连官方提交「${initLabel}」...`, {
+        record.toast = showToast(t('toastFeedbackSending', { label: initLabel }), {
             tone: 'normal',
             duration: UNDO_WINDOW_MS,
             onUndo: () => undoRecord(record),
@@ -2151,8 +2512,8 @@
 
             if (!record.undone) {
                 const finalLabel = wantMuteUp
-                    ? (meta.upName ? `不想看此UP主 · ${meta.upName}` : '不想看此UP主')
-                    : '内容不感兴趣';
+                    ? (meta.upName ? t('labelMuteUpNamed', { name: meta.upName }) : t('labelMuteUp'))
+                    : t('labelNotInterested');
 
                 if (record.channel !== 'dom' || config.autoCollapseMask) {
                     for (const w of affectedWrappers) exitAndHideWrapper(w);
@@ -2163,14 +2524,14 @@
                     }
                 }
 
-                const extra = affectedWrappers.length > 1 ? `（同屏清理 ${affectedWrappers.length} 条）` : '';
+                const extra = affectedWrappers.length > 1 ? t('toastFeedbackExtra', { count: affectedWrappers.length }) : '';
                 if (record.toast) {
                     if (record.channel === 'api' || record.channel === 'dom') {
-                        record.toast.setText(`✓ 已走官方原生「${finalLabel}」${extra}`, 'success');
+                        record.toast.setText(t('toastFeedbackOfficialOk', { label: finalLabel, extra }), 'success');
                     } else if (record.channel === 'unauth') {
-                        record.toast.setText(`未登录 · 已本地隐藏「${finalLabel}」${extra}`, 'warn');
+                        record.toast.setText(t('toastFeedbackUnauth', { label: finalLabel, extra }), 'warn');
                     } else {
-                        record.toast.setText(`已本地隐藏「${finalLabel}」${extra}`, 'warn');
+                        record.toast.setText(t('toastFeedbackLocalOnly', { label: finalLabel, extra }), 'warn');
                     }
                 }
                 updateBadgeText();
@@ -2231,8 +2592,8 @@
         const btnContent = document.createElement('button');
         btnContent.type = 'button';
         btnContent.className = 'bili-ult-qbtn bili-ult-qbtn-content';
-        btnContent.setAttribute('aria-label', '内容不感兴趣');
-        btnContent.title = '一键原生：内容不感兴趣\n（右键或 Shift+点击：不想看此UP主 · Alt+Z 撤销）';
+        btnContent.setAttribute('aria-label', t('qbtnNotInterestedAria'));
+        btnContent.title = t('qbtnNotInterestedTitle');
         btnContent.appendChild(createSvgIcon('x'));
 
         btnContent.addEventListener('pointerdown', stopOnly, true);
@@ -2243,8 +2604,8 @@
         const btnUp = document.createElement('button');
         btnUp.type = 'button';
         btnUp.className = 'bili-ult-qbtn bili-ult-qbtn-up';
-        btnUp.setAttribute('aria-label', '不想看此UP主');
-        btnUp.title = '一键原生：不想看此UP主（不占1000官方黑名单 · Alt+Z 撤销）';
+        btnUp.setAttribute('aria-label', t('qbtnMuteUpAria'));
+        btnUp.title = t('qbtnMuteUpTitle');
         btnUp.appendChild(createSvgIcon('up'));
 
         btnUp.addEventListener('pointerdown', stopOnly, true);
@@ -2254,6 +2615,17 @@
         wrap.appendChild(btnContent);
         wrap.appendChild(btnUp);
         return wrap;
+    }
+
+    function refreshInjectedActionLabels() {
+        document.querySelectorAll('.bili-ult-qbtn-content').forEach((btn) => {
+            btn.setAttribute('aria-label', t('qbtnNotInterestedAria'));
+            btn.title = t('qbtnNotInterestedTitle');
+        });
+        document.querySelectorAll('.bili-ult-qbtn-up').forEach((btn) => {
+            btn.setAttribute('aria-label', t('qbtnMuteUpAria'));
+            btn.title = t('qbtnMuteUpTitle');
+        });
     }
 
     function mountQuickActions(card) {
@@ -2485,8 +2857,8 @@
             const undoBtn = document.createElement('button');
             undoBtn.type = 'button';
             undoBtn.className = 'bili-ult-toast-undo';
-            undoBtn.textContent = '撤销';
-            undoBtn.title = '撤销本次反馈（Alt+Z）';
+            undoBtn.textContent = t('toastUndo');
+            undoBtn.title = t('toastUndoTitle');
             undoBtn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); onUndo(); });
             bar.appendChild(undoBtn);
         }
@@ -2690,7 +3062,7 @@
             .bili-ult-close:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
 
             .bili-ult-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 12px; padding: 3px; border-radius: 9px; background: rgba(255, 255, 255, 0.06); }
-            .bili-ult-tab { padding: 5.5px 4px; border: none; border-radius: 7px; background: transparent; color: #9ca3af; font-size: 12px; font-weight: 500; cursor: pointer; transition: all 0.14s; }
+            .bili-ult-tab { padding: 5.5px 4px; border: none; border-radius: 7px; background: transparent; color: #9ca3af; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: all 0.14s; }
             .bili-ult-tab:hover { color: #e5e7eb; }
             .bili-ult-tab.active { background: rgba(255, 255, 255, 0.14); color: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
 
@@ -2711,6 +3083,7 @@
             .bili-ult-btn:hover { background: #fc8bab; }
             .bili-ult-btn:active { transform: scale(0.96); }
             .bili-ult-seg-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+            .bili-ult-seg-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
             .bili-ult-seg-btn { padding: 4.5px 2px; border-radius: 7px; border: 1px solid rgba(255, 255, 255, 0.13); background: rgba(255, 255, 255, 0.04); color: #d1d5db; font-size: 11.5px; cursor: pointer; transition: all 0.14s; }
             .bili-ult-seg-btn:hover { border-color: #fb7299; color: #fff; }
             .bili-ult-seg-btn.active { background: #fb7299; border-color: #fb7299; color: #fff; font-weight: 600; }
@@ -2751,18 +3124,19 @@
             @keyframes bili-ult-shrink { from { transform: scaleX(1); } to { transform: scaleX(0); } }
             .bili-ult-toast {
                 position: relative; display: inline-flex; align-items: center; gap: 12px; padding: 9.5px 15px 11.5px;
+                max-width: calc(100vw - 32px);
                 border-radius: 11px; overflow: hidden; background: rgba(20, 21, 26, 0.95); border: 1px solid rgba(255, 255, 255, 0.16);
                 color: #f3f4f6; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
                 font-size: 13px; line-height: 1.3; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.52);
                 backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
                 pointer-events: auto; opacity: 0; transform: translateY(10px) scale(0.98);
-                transition: opacity 0.18s ease, transform 0.18s ease; white-space: nowrap;
+                transition: opacity 0.18s ease, transform 0.18s ease; white-space: normal;
             }
             .bili-ult-toast.show { opacity: 1; transform: translateY(0) scale(1); }
             .bili-ult-toast.bili-ult-tone-success { border-color: rgba(52, 211, 153, 0.36); }
             .bili-ult-toast.bili-ult-tone-warn { border-color: rgba(250, 204, 21, 0.42); color: #fde68a; }
             .bili-ult-toast.bili-ult-tone-error { border-color: rgba(248, 113, 113, 0.46); color: #fecaca; }
-            .bili-ult-toast-undo { padding: 3px 10px; border: none; border-radius: 6px; background: rgba(251, 114, 153, 0.22); color: #fda4af; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background 0.14s, color 0.14s; }
+            .bili-ult-toast-undo { padding: 3px 10px; border: none; border-radius: 6px; background: rgba(251, 114, 153, 0.22); color: #fda4af; font-size: 12.5px; font-weight: 600; cursor: pointer; flex-shrink: 0; white-space: nowrap; transition: background 0.14s, color 0.14s; }
             .bili-ult-toast-undo:hover { background: rgba(251, 114, 153, 0.38); color: #fff; }
             .bili-ult-toast-prog { position: absolute; left: 0; right: 0; bottom: 0; height: 2.5px; background: linear-gradient(90deg, #FB7299, #f472b6); transform-origin: left center; animation-name: bili-ult-shrink; animation-timing-function: linear; animation-fill-mode: forwards; }
             .bili-ult-toast.is-paused .bili-ult-toast-prog { animation-play-state: paused; }
@@ -2806,7 +3180,7 @@
         if (!uiRefs || !uiRefs.undoLastBtn) return;
         const avail = undoStack.filter((r) => !r.undone).length;
         uiRefs.undoLastBtn.disabled = avail === 0;
-        uiRefs.undoLastBtn.textContent = avail > 0 ? `↺ 撤销反馈 (${avail})` : '↺ 撤销反馈';
+        uiRefs.undoLastBtn.textContent = avail > 0 ? t('btnUndoCount', { count: avail }) : t('btnUndo');
     }
 
     function renderBlacklistUI() {
@@ -2817,13 +3191,13 @@
 
         while (kwBox.firstChild) kwBox.removeChild(kwBox.firstChild);
         if (blockedKeywords.length === 0) {
-            kwBox.appendChild(el('span', { className: 'bili-ult-empty', textContent: '暂无屏蔽词（支持普通文本或 /正则/i 语法）' }));
+            kwBox.appendChild(el('span', { className: 'bili-ult-empty', textContent: t('kwEmpty') }));
         } else {
             for (const kw of blockedKeywords) {
                 const isRegex = REGEX_LITERAL_RE.test(kw);
                 kwBox.appendChild(el('span', {
                     className: isRegex ? 'bili-ult-chip is-regex' : 'bili-ult-chip',
-                    title: isRegex ? '正则规则 · 点击移除' : '点击移除',
+                    title: isRegex ? t('kwChipTitleRegex') : t('kwChipTitleText'),
                     textContent: `${kw} ×`,
                     onClick: () => removeBlockedKeyword(kw),
                 }));
@@ -2835,22 +3209,22 @@
         const filteredUps = q ? blockedUps.filter((u) => u.name.toLowerCase().includes(q) || u.mid.includes(q)) : blockedUps;
 
         if (blockedUps.length === 0) {
-            upBox.appendChild(el('span', { className: 'bili-ult-empty', textContent: '暂无本地过滤 UP 主（点视频底部 ⊘ 走官方推荐反馈并可选记入此处）' }));
+            upBox.appendChild(el('span', { className: 'bili-ult-empty', textContent: t('upEmpty') }));
         } else if (filteredUps.length === 0) {
-            upBox.appendChild(el('span', { className: 'bili-ult-empty', textContent: '未找到匹配的 UP 主' }));
+            upBox.appendChild(el('span', { className: 'bili-ult-empty', textContent: t('upNoMatch') }));
         } else {
             const limit = Math.min(filteredUps.length, 120);
             for (let i = 0; i < limit; i++) {
                 const u = filteredUps[i];
                 upBox.appendChild(el('span', {
                     className: 'bili-ult-chip',
-                    title: u.mid ? `UID: ${u.mid} · 点击解除本地过滤` : '点击解除本地过滤',
+                    title: u.mid ? t('upChipTitleWithUid', { mid: u.mid }) : t('upChipTitleNoUid'),
                     textContent: `${u.name} ×`,
                     onClick: () => removeBlockedUp(u.key),
                 }));
             }
             if (filteredUps.length > limit) {
-                upBox.appendChild(el('span', { className: 'bili-ult-empty', textContent: `… 另有 ${filteredUps.length - limit} 位，请输入关键词筛选` }));
+                upBox.appendChild(el('span', { className: 'bili-ult-empty', textContent: t('upMoreHidden', { count: filteredUps.length - limit }) }));
             }
         }
     }
@@ -2872,6 +3246,15 @@
         uiRefs.input.value = String(toInputNumber(config.minViews, config.unit));
         uiRefs.minDurBtns.forEach((b) => b.classList.toggle('active', Number(b.dataset.sec) === config.minDuration));
         uiRefs.maxDurBtns.forEach((b) => b.classList.toggle('active', Number(b.dataset.sec) === config.maxDuration));
+        if (uiRefs.langBtns) {
+            uiRefs.langBtns.forEach((b) => b.classList.toggle('active', b.dataset.lang === config.uiLang));
+        }
+        if (uiRefs.langStatusPill) {
+            const resolved = resolveUiLocale();
+            uiRefs.langStatusPill.textContent = config.uiLang === 'auto'
+                ? t(resolved === 'zh' ? 'langActiveAutoZh' : 'langActiveAutoEn')
+                : t(resolved === 'zh' ? 'langActiveZh' : 'langActiveEn');
+        }
         updateUndoBtnState();
     }
 
@@ -2889,29 +3272,29 @@
         const totalFiltered = apiFilteredCount + domHiddenCount;
         if (!config.enabled) {
             badgeText.textContent = config.decommercialize
-                ? `B站纯净化 · 去重${dupBlockedCount} 广${adBlockedCount}`
-                : 'B站过滤: 已关闭';
+                ? t('badgePurifyOnly', { dup: dupBlockedCount, ad: adBlockedCount })
+                : t('badgeDisabled');
         } else if (isRefilling) {
-            badgeText.textContent = `≥${formatViews(config.minViews)} · 智能补位中...`;
+            badgeText.textContent = t('badgeRefilling', { views: formatViews(config.minViews) });
         } else {
-            const parts = [config.minViews > 0 ? `≥${formatViews(config.minViews)}` : '不限播'];
+            const parts = [config.minViews > 0 ? t('badgeMinViews', { views: formatViews(config.minViews) }) : t('badgeAnyViews')];
             if (config.minDuration > 0) parts.push(formatDurationShort(config.minDuration, '≥'));
             if (config.maxDuration > 0) parts.push(formatDurationShort(config.maxDuration, '≤'));
-            parts.push(`滤${totalFiltered}`);
-            if (dupBlockedCount > 0) parts.push(`重${dupBlockedCount}`);
-            if (cooling) parts.push(`冷却${Math.ceil(coolingMs / 1000)}秒`);
+            parts.push(t('badgeFiltered', { count: totalFiltered }));
+            if (dupBlockedCount > 0) parts.push(t('badgeDups', { count: dupBlockedCount }));
+            if (cooling) parts.push(t('badgeCooling', { sec: Math.ceil(coolingMs / 1000) }));
             badgeText.textContent = parts.join(' · ');
         }
 
         if (diagText) {
             while (diagText.firstChild) diagText.removeChild(diagText.firstChild);
             const items = [
-                ['已去重', String(dupBlockedCount)],
-                ['真翻页', String(wbiSignedRefillCount)],
-                ['余数池', String(qualifiedPool.length)],
-                ['官方反馈', String(nativeApiOkCount)],
-                ['广/充/非', `${adBlockedCount}/${chargingBlockedCount}/${nonVideoBlockedCount}`],
-                ['快捷键', 'Alt+B / Alt+Z'],
+                [t('diagDedup'), String(dupBlockedCount)],
+                [t('diagWbiRefill'), String(wbiSignedRefillCount)],
+                [t('diagPool'), String(qualifiedPool.length)],
+                [t('diagNativeApi'), String(nativeApiOkCount)],
+                [t('diagAdChargeNonVid'), `${adBlockedCount}/${chargingBlockedCount}/${nonVideoBlockedCount}`],
+                [t('diagShortcuts'), 'Alt+B / Alt+Z'],
             ];
             for (const [k, v] of items) {
                 diagText.appendChild(el('span', { className: 'bili-ult-stat-item' }, [
@@ -2950,7 +3333,7 @@
             updatePanelDirection();
         }
         try { GM_setValue(KEY_DOCK, JSON.stringify({ left: 18, bottom: 18 })); } catch (_) {}
-        showToast('已重置悬浮胶囊到左下角', { tone: 'success', duration: 1800 });
+        showToast(t('toastDockReset'), { tone: 'success', duration: 1800 });
     }
 
     function openPanel() {
@@ -3031,7 +3414,15 @@
         });
         runDomSweep(true);
         updateBadgeText();
-        showToast('已清空去重记录与余数缓冲池', { tone: 'success', duration: 1800 });
+        showToast(t('toastPoolCleared'), { tone: 'success', duration: 1800 });
+    }
+
+    function clearDismissedHistory() {
+        dismissedKeys.clear();
+        persistDismissedKeys();
+        document.querySelectorAll('.bili-ult-dismissed').forEach((n) => n.classList.remove('bili-ult-dismissed'));
+        runDomSweep(true);
+        showToast(t('toastDismissedCleared'), { tone: 'success', duration: 1900 });
     }
 
     function exportBackupJson() {
@@ -3047,12 +3438,12 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `B站净化引擎配置备份-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.json`;
+        a.download = t('backupFilename', { date: new Date().toISOString().slice(0, 10).replace(/-/g, '') });
         document.body.appendChild(a);
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
-        showToast('✓ 已导出配置与黑名单备份 JSON', { tone: 'success', duration: 2200 });
+        showToast(t('toastExportOk'), { tone: 'success', duration: 2200 });
     }
 
     function importBackupJsonFile(file) {
@@ -3062,19 +3453,27 @@
             try {
                 const parsed = JSON.parse(String(reader.result || ''));
                 if (!parsed || typeof parsed !== 'object') throw new Error('invalid');
-                if (parsed.config && typeof parsed.config === 'object') { config = sanitizeConfig(parsed.config); persistConfig(); }
+                const prevUiLang = config.uiLang;
+                const prevLocale = resolveUiLocale();
+                if (parsed.config && typeof parsed.config === 'object') {
+                    const incoming = parsed.config.uiLang === undefined ? { ...parsed.config, uiLang: config.uiLang } : parsed.config;
+                    config = sanitizeConfig(incoming);
+                    persistConfig();
+                }
                 if (Array.isArray(parsed.blockedUps)) { blockedUps = sanitizeBlockedUps(parsed.blockedUps); persistBlockedUps(); }
                 if (Array.isArray(parsed.blockedKeywords)) { blockedKeywords = sanitizeBlockedKeywords(parsed.blockedKeywords); persistBlockedKeywords(); }
+                const langChanged = config.uiLang !== prevUiLang || resolveUiLocale() !== prevLocale;
                 filterVersion++;
                 purgePoolByCurrentRules();
+                if (langChanged) refreshUiForLocaleChange();
                 syncRootClasses();
                 syncPanelControls();
                 renderBlacklistUI();
                 runDomSweep(true);
                 updateBadgeText();
-                showToast(`✓ 导入成功（UP ${blockedUps.length} / 关键词 ${blockedKeywords.length}）`, { tone: 'success', duration: 2600 });
+                showToast(t('toastImportOk', { ups: blockedUps.length, kws: blockedKeywords.length }), { tone: 'success', duration: 2600 });
             } catch (_) {
-                showToast('导入失败：JSON 备份文件格式无效', { tone: 'error', duration: 2600 });
+                showToast(t('toastImportFail'), { tone: 'error', duration: 2600 });
             }
         };
         reader.readAsText(file, 'utf-8');
@@ -3102,11 +3501,11 @@
         const syncUpLocalCheck = el('input', { type: 'checkbox' });
         const collapseMaskCheck = el('input', { type: 'checkbox' });
 
-        const input = el('input', { id: 'bili-ult-input', className: 'bili-ult-text-input', type: 'number', min: '0', step: 'any', placeholder: '填0不限' });
-        const unitSelect = el('select', { id: 'bili-ult-unit', title: '选择单位' }, [
-            el('option', { value: '10000', textContent: '万' }),
-            el('option', { value: '1000', textContent: '千' }),
-            el('option', { value: '1', textContent: '次' }),
+        const input = el('input', { id: 'bili-ult-input', className: 'bili-ult-text-input', type: 'number', min: '0', step: 'any', placeholder: t('viewsPlaceholder') });
+        const unitSelect = el('select', { id: 'bili-ult-unit', title: t('unitSelectTitle') }, [
+            el('option', { value: '10000', textContent: t('unit10k') }),
+            el('option', { value: '1000', textContent: t('unit1k') }),
+            el('option', { value: '1', textContent: t('unit1') }),
         ]);
 
         const applyViewInput = () => {
@@ -3119,44 +3518,61 @@
         unitSelect.addEventListener('change', applyViewInput);
 
         const presetBtns = [
-            { label: '不限', val: 0, unit: 10000 },
-            { label: '5千', val: 5, unit: 1000 },
-            { label: '1万', val: 1, unit: 10000 },
-            { label: '5万', val: 5, unit: 10000 },
-            { label: '10万', val: 10, unit: 10000 },
-            { label: '50万', val: 50, unit: 10000 },
+            { label: t('presetAny'), val: 0, unit: 10000 },
+            { label: t('preset5k'), val: 5, unit: 1000 },
+            { label: t('preset10k'), val: 1, unit: 10000 },
+            { label: t('preset50k'), val: 5, unit: 10000 },
+            { label: t('preset100k'), val: 10, unit: 10000 },
+            { label: t('preset500k'), val: 50, unit: 10000 },
         ].map((p) => el('button', {
             type: 'button', className: 'bili-ult-preset', textContent: p.label,
             onClick: () => saveConfig({ minViews: Math.round(p.val * p.unit), unit: p.unit }, true),
         }));
 
         const minDurBtns = [
-            { sec: 0, label: '不限' }, { sec: 60, label: '≥1分' }, { sec: 180, label: '≥3分' },
-            { sec: 300, label: '≥5分' }, { sec: 600, label: '≥10分' },
+            { sec: 0, label: t('unlimited') },
+            { sec: 60, label: formatDurationShort(60, '≥') },
+            { sec: 180, label: formatDurationShort(180, '≥') },
+            { sec: 300, label: formatDurationShort(300, '≥') },
+            { sec: 600, label: formatDurationShort(600, '≥') },
         ].map((d) => el('button', {
             type: 'button', className: 'bili-ult-seg-btn', 'data-sec': String(d.sec), textContent: d.label,
             onClick: () => saveConfig({ minDuration: d.sec }, true),
         }));
 
         const maxDurBtns = [
-            { sec: 0, label: '不限' }, { sec: 600, label: '≤10分' }, { sec: 1800, label: '≤30分' },
-            { sec: 3600, label: '≤1时' }, { sec: 7200, label: '≤2时' },
+            { sec: 0, label: t('unlimited') },
+            { sec: 600, label: formatDurationShort(600, '≤') },
+            { sec: 1800, label: formatDurationShort(1800, '≤') },
+            { sec: 3600, label: formatDurationShort(3600, '≤') },
+            { sec: 7200, label: formatDurationShort(7200, '≤') },
         ].map((d) => el('button', {
             type: 'button', className: 'bili-ult-seg-btn', 'data-sec': String(d.sec), textContent: d.label,
             onClick: () => saveConfig({ maxDuration: d.sec }, true),
         }));
 
-        const kwInput = el('input', { className: 'bili-ult-text-input', type: 'text', placeholder: '关键词或 /正则/i 后回车' });
+        const langStatusPill = el('span', { className: 'bili-ult-count-pill' });
+        const langBtns = [
+            { val: 'auto', label: t('langAuto') },
+            { val: 'en', label: 'English' },
+            { val: 'zh', label: '简体中文' },
+        ].map((item) => el('button', {
+            type: 'button', className: 'bili-ult-seg-btn', 'data-lang': item.val, textContent: item.label,
+            onClick: () => saveConfig({ uiLang: item.val }, false),
+        }));
+
+        const kwInput = el('input', { className: 'bili-ult-text-input', type: 'text', placeholder: t('kwPlaceholder') });
         const submitKw = () => {
             const val = kwInput.value.trim();
             if (!val) return;
             const res = addBlockedKeyword(val);
-            if (!res.ok) { showToast(res.reason || '添加失败', { tone: 'warn', duration: 2200 }); return; }
+            if (!res.ok) { showToast(res.reason || t('toastAddFailed'), { tone: 'warn', duration: 2200 }); return; }
             kwInput.value = '';
         };
         kwInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitKw(); });
 
-        const upInput = el('input', { className: 'bili-ult-text-input', type: 'text', placeholder: '筛选已有 UP 或粘贴主页/UID/昵称 回车添加' });
+        const upInput = el('input', { className: 'bili-ult-text-input', type: 'text', placeholder: t('upPlaceholder') });
+        upInput.value = upSearchQuery;
         upInput.addEventListener('input', () => { upSearchQuery = upInput.value; renderBlacklistUI(); });
         const submitUp = () => {
             const val = upInput.value.trim();
@@ -3167,7 +3583,7 @@
             upInput.value = '';
             upSearchQuery = '';
             renderBlacklistUI();
-            showToast(`已加入本地过滤：${uid ? `UID:${uid}` : val}`, { tone: 'success', duration: 1800 });
+            showToast(t('toastUpAdded', { target: uid ? `UID:${uid}` : val }), { tone: 'success', duration: 1800 });
         };
         upInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitUp(); });
 
@@ -3181,95 +3597,96 @@
         const kwBox = el('div', { className: 'bili-ult-chips' });
         const upBox = el('div', { className: 'bili-ult-chips' });
         const undoLastBtn = el('button', {
-            type: 'button', className: 'bili-ult-btn-ghost', textContent: '↺ 撤销反馈',
-            title: '撤销最近一次 × / ⊘ 反馈（Alt+Z）', onClick: () => undoLatestFromStack(),
+            type: 'button', className: 'bili-ult-btn-ghost', textContent: t('btnUndo'),
+            title: t('btnUndoTitle'), onClick: () => undoLatestFromStack(),
         });
         const diagText = el('div', { className: 'bili-ult-diag' });
 
-        const paneFilter = el('div', { className: 'bili-ult-pane active' }, [
-            makeSwitchRow('启用播放量 / 时长过滤与零重复补位', 'WBI 真翻页并发补位 + 五重零重复保护', enabledCheck, true),
+        const paneFilter = el('div', { className: 'bili-ult-pane' }, [
+            makeSwitchRow(t('swMasterTitle'), t('swMasterSub'), enabledCheck, true),
             el('div', { className: 'bili-ult-field-row' }, [
-                el('div', { className: 'bili-ult-label-row' }, [el('label', { className: 'bili-ult-label', for: 'bili-ult-input', textContent: '最低播放量（0 为不限）' })]),
+                el('div', { className: 'bili-ult-label-row' }, [el('label', { className: 'bili-ult-label', for: 'bili-ult-input', textContent: t('lblMinViews') })]),
                 el('div', { className: 'bili-ult-input-group' }, [
                     el('div', { className: 'bili-ult-number-wrap' }, [input, unitSelect]),
-                    el('button', { type: 'button', className: 'bili-ult-btn', textContent: '应用', onClick: applyViewInput }),
+                    el('button', { type: 'button', className: 'bili-ult-btn', textContent: t('btnApply'), onClick: applyViewInput }),
                 ]),
                 el('div', { className: 'bili-ult-presets' }, presetBtns),
             ]),
             el('div', { className: 'bili-ult-field-row' }, [
-                el('div', { className: 'bili-ult-label-row' }, [el('span', { className: 'bili-ult-label', textContent: '最短时长（过滤短水视频）' })]),
+                el('div', { className: 'bili-ult-label-row' }, [el('span', { className: 'bili-ult-label', textContent: t('lblMinDuration') })]),
                 el('div', { className: 'bili-ult-seg-5' }, minDurBtns),
             ]),
             el('div', { className: 'bili-ult-field-row' }, [
-                el('div', { className: 'bili-ult-label-row' }, [el('span', { className: 'bili-ult-label', textContent: '最长时长（过滤超长录播）' })]),
+                el('div', { className: 'bili-ult-label-row' }, [el('span', { className: 'bili-ult-label', textContent: t('lblMaxDuration') })]),
                 el('div', { className: 'bili-ult-seg-5' }, maxDurBtns),
             ]),
-            makeSwitchRow('保留「已关注」UP主的视频', '', followCheck),
-            makeSwitchRow('同时过滤播放页右侧推荐', '', videoPageCheck),
+            makeSwitchRow(t('swKeepFollowed'), '', followCheck),
+            makeSwitchRow(t('swFilterVideoPage'), '', videoPageCheck),
             el('div', { className: 'bili-ult-divider' }),
             el('div', { className: 'bili-ult-actions' }, [
                 el('button', {
                     type: 'button', className: 'bili-ult-btn-ghost',
-                    textContent: isHomePage() ? '↻ 立即换一换' : '↻ 重新扫描侧栏',
+                    textContent: isHomePage() ? t('btnRollRefresh') : t('btnRescanSidebar'),
                     onClick: () => {
                         closePanel();
                         if (isHomePage()) { if (!triggerRollRefresh()) runDomSweep(true); }
-                        else { harvestGlobalStateMeta(true); runDomSweep(true); showToast('已重新扫描播放页推荐列表', { tone: 'success', duration: 1600 }); }
+                        else { harvestGlobalStateMeta(true); runDomSweep(true); showToast(t('toastSidebarRescanned'), { tone: 'success', duration: 1600 }); }
                     },
                 }),
-                el('button', { type: 'button', className: 'bili-ult-btn-ghost', textContent: '🧹 清空去重缓冲池', onClick: clearDedupAndPool }),
+                el('button', { type: 'button', className: 'bili-ult-btn-ghost', textContent: t('btnClearDedupPool'), onClick: clearDedupAndPool }),
             ]),
         ]);
 
         const paneClean = el('div', { className: 'bili-ult-pane' }, [
-            makeSwitchRow('底部显示原生快捷按钮', '直连官方反馈接口，不占 1000 黑名单', quickActionsCheck),
-            makeSwitchRow('双按钮模式（× 不感兴趣 + ⊘ 不想看此UP主）', '关闭则折叠为单按钮 ×（右键屏蔽UP）', dualBtnCheck),
-            makeSwitchRow('点 ⊘ 同步记入本地无限 UP 过滤表', '跨标签页即时生效，突破官方黑名单上限', syncUpLocalCheck),
-            makeSwitchRow('提交反馈后自动收起卡片', '消除网格空洞，保持整齐排列', collapseMaskCheck),
+            makeSwitchRow(t('swQuickActionsTitle'), t('swQuickActionsSub'), quickActionsCheck),
+            makeSwitchRow(t('swDualBtnTitle'), t('swDualBtnSub'), dualBtnCheck),
+            makeSwitchRow(t('swSyncUpLocalTitle'), t('swSyncUpLocalSub'), syncUpLocalCheck),
+            makeSwitchRow(t('swCollapseMaskTitle'), t('swCollapseMaskSub'), collapseMaskCheck),
             el('div', { className: 'bili-ult-divider' }),
-            makeSwitchRow('内容区去商业化（广告 / 推广 / 侧栏推流）', '严格限定内容区，绝不触碰顶栏', decommCheck),
-            makeSwitchRow('过滤直播 / 番剧 / 专栏 / 课堂卡片', '关闭后可即时恢复显示', nonVideoCheck),
-            makeSwitchRow('屏蔽「充电专属」付费视频', '', chargingCheck),
-            makeSwitchRow('隐藏首页左上角大轮播图', '', carouselCheck),
+            makeSwitchRow(t('swDecommTitle'), t('swDecommSub'), decommCheck),
+            makeSwitchRow(t('swBlockNonVideoTitle'), t('swBlockNonVideoSub'), nonVideoCheck),
+            makeSwitchRow(t('swBlockChargingTitle'), '', chargingCheck),
+            makeSwitchRow(t('swHideCarouselTitle'), '', carouselCheck),
         ]);
 
         const paneLists = el('div', { className: 'bili-ult-pane' }, [
             el('div', { className: 'bili-ult-field-row' }, [
-                el('div', { className: 'bili-ult-label-row' }, [el('span', { className: 'bili-ult-label', textContent: '标题关键词 / 正则屏蔽（点击移除）' }), kwCount]),
+                el('div', { className: 'bili-ult-label-row' }, [el('span', { className: 'bili-ult-label', textContent: t('lblKwList') }), kwCount]),
                 el('div', { className: 'bili-ult-input-group', style: { marginBottom: '6px' } }, [
                     el('div', { className: 'bili-ult-number-wrap' }, [kwInput]),
-                    el('button', { type: 'button', className: 'bili-ult-btn', textContent: '添加', onClick: submitKw }),
+                    el('button', { type: 'button', className: 'bili-ult-btn', textContent: t('btnAdd'), onClick: submitKw }),
                 ]),
                 kwBox,
             ]),
             el('div', { className: 'bili-ult-field-row' }, [
-                el('div', { className: 'bili-ult-label-row' }, [el('span', { className: 'bili-ult-label', textContent: '本地无限 UP 主过滤表（点击解除）' }), upCount]),
+                el('div', { className: 'bili-ult-label-row' }, [el('span', { className: 'bili-ult-label', textContent: t('lblUpList') }), upCount]),
                 el('div', { className: 'bili-ult-input-group', style: { marginBottom: '6px' } }, [
                     el('div', { className: 'bili-ult-number-wrap' }, [upInput]),
-                    el('button', { type: 'button', className: 'bili-ult-btn', textContent: '拉黑', onClick: submitUp }),
+                    el('button', { type: 'button', className: 'bili-ult-btn', textContent: t('btnBlock'), onClick: submitUp }),
                 ]),
                 upBox,
             ]),
             el('div', { className: 'bili-ult-divider' }),
+            el('div', { className: 'bili-ult-field-row' }, [
+                el('div', { className: 'bili-ult-label-row' }, [
+                    el('span', { className: 'bili-ult-label', textContent: t('lblLanguage') }),
+                    langStatusPill,
+                ]),
+                el('div', { className: 'bili-ult-seg-3' }, langBtns),
+            ]),
             el('div', { className: 'bili-ult-actions', style: { marginBottom: '6px' } }, [
                 undoLastBtn,
                 el('button', {
-                    type: 'button', className: 'bili-ult-btn-ghost', textContent: '🗑 清空 × 历史',
-                    onClick: () => {
-                        dismissedKeys.clear();
-                        persistDismissedKeys();
-                        document.querySelectorAll('.bili-ult-dismissed').forEach((n) => n.classList.remove('bili-ult-dismissed'));
-                        runDomSweep(true);
-                        showToast('已清空不感兴趣视频历史', { tone: 'success', duration: 1900 });
-                    },
+                    type: 'button', className: 'bili-ult-btn-ghost', textContent: t('btnClearHistory'),
+                    onClick: clearDismissedHistory,
                 }),
             ]),
             el('div', { className: 'bili-ult-actions-3' }, [
-                el('button', { type: 'button', className: 'bili-ult-btn-ghost', textContent: '导出备份', onClick: exportBackupJson }),
-                el('button', { type: 'button', className: 'bili-ult-btn-ghost', textContent: '导入备份', onClick: () => importInput.click() }),
+                el('button', { type: 'button', className: 'bili-ult-btn-ghost', textContent: t('btnExport'), onClick: exportBackupJson }),
+                el('button', { type: 'button', className: 'bili-ult-btn-ghost', textContent: t('btnImport'), onClick: () => importInput.click() }),
                 el('button', {
-                    type: 'button', className: 'bili-ult-btn-ghost bili-ult-btn-danger', textContent: '恢复默认',
-                    onClick: () => { saveConfig({ ...DEFAULT_CONFIG }, false); showToast('已恢复默认过滤设置（黑名单保留）', { tone: 'success', duration: 2200 }); },
+                    type: 'button', className: 'bili-ult-btn-ghost bili-ult-btn-danger', textContent: t('btnResetDefaults'),
+                    onClick: () => { saveConfig({ ...DEFAULT_CONFIG, uiLang: config.uiLang }, false); showToast(t('toastResetDefaults'), { tone: 'success', duration: 2200 }); },
                 }),
             ]),
             importInput,
@@ -3286,24 +3703,24 @@
             if (tabName === 'lists') renderBlacklistUI();
         };
 
-        const tabFilter = el('button', { type: 'button', className: 'bili-ult-tab active', textContent: '筛选补位', onClick: () => switchTab('filter') });
-        const tabClean = el('button', { type: 'button', className: 'bili-ult-tab', textContent: '净化快捷', onClick: () => switchTab('clean') });
-        const tabLists = el('button', { type: 'button', className: 'bili-ult-tab', textContent: '屏蔽管理', onClick: () => switchTab('lists') });
+        const tabFilter = el('button', { type: 'button', className: 'bili-ult-tab', textContent: t('tabFilter'), onClick: () => switchTab('filter') });
+        const tabClean = el('button', { type: 'button', className: 'bili-ult-tab', textContent: t('tabClean'), onClick: () => switchTab('clean') });
+        const tabLists = el('button', { type: 'button', className: 'bili-ult-tab', textContent: t('tabLists'), onClick: () => switchTab('lists') });
 
         const panel = el('div', { id: 'bili-ult-panel' }, [
             el('div', { className: 'bili-ult-header' }, [
                 el('div', { className: 'bili-ult-title-group' }, [
-                    el('span', { textContent: 'B站终极净化引擎' }),
+                    el('span', { textContent: t('appTitle') }),
                     el('span', { className: 'bili-ult-ver', textContent: `v${VERSION}` }),
                 ]),
-                el('button', { type: 'button', className: 'bili-ult-close', title: '关闭（Esc）', textContent: '×', onClick: closePanel }),
+                el('button', { type: 'button', className: 'bili-ult-close', title: t('closeTitle'), textContent: '×', onClick: closePanel }),
             ]),
             el('div', { className: 'bili-ult-tabs' }, [tabFilter, tabClean, tabLists]),
             paneFilter, paneClean, paneLists, diagText,
         ]);
 
         const badgeText = el('span', { id: 'bili-ult-badge-text' });
-        const badge = el('div', { id: 'bili-ult-badge', title: '点击打开设置（按住拖动 · Alt+B 开关 · Alt+Z 撤销）' }, [
+        const badge = el('div', { id: 'bili-ult-badge', title: t('dockTitle') }, [
             el('span', { className: 'bili-ult-dot' }), badgeText,
         ]);
         const root = el('div', { id: 'bili-ult-root' }, [panel, badge]);
@@ -3329,11 +3746,40 @@
             kwBox, upBox, kwCount, upCount, undoLastBtn,
             enabledCheck, followCheck, videoPageCheck, decommCheck, nonVideoCheck,
             chargingCheck, carouselCheck, quickActionsCheck, dualBtnCheck, syncUpLocalCheck, collapseMaskCheck,
-            minDurBtns, maxDurBtns,
+            minDurBtns, maxDurBtns, langBtns, langStatusPill,
         };
+        switchTab(activeTab);
         syncPanelControls();
         renderBlacklistUI();
         updateBadgeText();
+    }
+
+    function refreshUiForLocaleChange() {
+        registerMenuCommands();
+        if (!domInitialized) return;
+        const wasOpen = Boolean(uiRefs && uiRefs.panel && uiRefs.panel.classList.contains('open'));
+        const prevLeft = uiRefs && uiRefs.root ? uiRefs.root.style.left : '';
+        const prevBottom = uiRefs && uiRefs.root ? uiRefs.root.style.bottom : '';
+        if (uiRefs && uiRefs.root && uiRefs.root.parentNode) {
+            uiRefs.root.remove();
+        }
+        uiRefs = null;
+        createUI();
+        if (uiRefs && uiRefs.root) {
+            if (prevLeft) uiRefs.root.style.left = prevLeft;
+            if (prevBottom) uiRefs.root.style.bottom = prevBottom;
+            if (wasOpen) {
+                updatePanelDirection();
+                uiRefs.panel.classList.add('open');
+            }
+        }
+        refreshInjectedActionLabels();
+        if (toastHost) {
+            toastHost.querySelectorAll('.bili-ult-toast-undo').forEach((btn) => {
+                btn.textContent = t('toastUndo');
+                btn.title = t('toastUndoTitle');
+            });
+        }
     }
 
     // ==================== 12. 真水合闸门 + 零开销作用域监听 + 启动 ====================
@@ -3535,17 +3981,34 @@
         else begin();
     }
 
+    function registerMenuCommands() {
+        if (typeof GM_unregisterMenuCommand === 'function') {
+            for (const id of registeredMenuIds) {
+                try { GM_unregisterMenuCommand(id); } catch (_) {}
+            }
+        }
+        registeredMenuIds = [];
+        if (typeof GM_registerMenuCommand !== 'function') return;
+        const addCmd = (label, fn) => {
+            try {
+                const id = GM_registerMenuCommand(label, fn);
+                if (id !== undefined && id !== null) registeredMenuIds.push(id);
+            } catch (_) {}
+        };
+        addCmd(t('menuOpenPanel'), openPanel);
+        addCmd(t('menuUndoFeedback'), undoLatestFromStack);
+        addCmd(t('menuClearDedup'), clearDedupAndPool);
+        addCmd(t('menuResetDock'), resetDockPosition);
+        addCmd(t('menuClearDismissed'), clearDismissedHistory);
+    }
+
+    registerMenuCommands();
+
     try {
-        GM_registerMenuCommand('⚙ 打开 B站终极净化引擎（Alt+B）', openPanel);
-        GM_registerMenuCommand('↺ 撤销上一次 × / ⊘ 反馈（Alt+Z）', undoLatestFromStack);
-        GM_registerMenuCommand('🧹 清空去重记录与余数池', clearDedupAndPool);
-        GM_registerMenuCommand('📍 重置悬浮胶囊位置', resetDockPosition);
-        GM_registerMenuCommand('🗑 清空已点 × 屏蔽的视频历史', () => {
-            dismissedKeys.clear();
-            persistDismissedKeys();
-            document.querySelectorAll('.bili-ult-dismissed').forEach((n) => n.classList.remove('bili-ult-dismissed'));
-            runDomSweep(true);
-            showToast('已清空不感兴趣视频历史', { tone: 'success', duration: 1900 });
+        window.addEventListener('languagechange', () => {
+            if (config.uiLang === 'auto') {
+                refreshUiForLocaleChange();
+            }
         });
     } catch (_) {}
 
