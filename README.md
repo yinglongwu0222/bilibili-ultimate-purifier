@@ -59,7 +59,7 @@ flowchart TD
 1. 在浏览器中安装任一主流用户脚本管理器：
    - **Chrome / Edge**：[Tampermonkey（篡改猴）](https://www.tampermonkey.net/) 或 [ScriptCat（脚本猫）](https://docs.scriptcat.org/)
    - **Firefox**：[Violentmonkey（暴力猴）](https://violentmonkey.github.io/) 或 Tampermonkey
-2. 打开本仓库中的脚本文件 [`bilibili-ultimate-purifier.user.js`](./bilibili-ultimate-purifier.user.js)，点击页面右上角 **Raw（原始文件）** 按钮，脚本管理器会自动弹出安装页面，点击**安装**即可。
+2. 点击一键安装链接 **[bilibili-ultimate-purifier.user.js (v7.2.0)](https://raw.githubusercontent.com/yinglongwu0222/bilibili-ultimate-purifier/main/bilibili-ultimate-purifier.user.js)**（或在仓库中打开脚本后点击右上角 **Raw** 按钮），脚本管理器会自动弹出安装页面，点击**安装**即可（已内置 `@updateURL` / `@downloadURL` 自动更新支持）。
 3. 刷新 B站 首页（`https://www.bilibili.com/`）或任意视频播放页即可使用。
 
 ---
@@ -73,7 +73,7 @@ flowchart TD
 | `Esc` | 快速关闭控制面板 |
 | 点击视频底部 `×` | 一键提交官方「内容不感兴趣」（右键或 `Shift + 点击` 为不想看此 UP 主） |
 | 点击视频底部 `⊘` | 一键提交官方「不想看此 UP 主」并可选同步至本地无限过滤表 |
-| 油猴扩展菜单 | 快捷打开面板、撤销反馈、清空去重缓存、重置悬浮胶囊位置 |
+| 油猴扩展菜单 | 快捷打开面板、撤销反馈、清空去重缓存、重置悬浮胶囊位置、主动检查更新 |
 
 ---
 
@@ -81,7 +81,7 @@ flowchart TD
 
 - **零隐私采集**：本脚本为 100% 纯前端本地运行代码，不包含任何统计埋点、第三方接口上报、遥测或广告推广。
 - **数据完全本地化**：所有设置、屏蔽关键词、本地 UP 主列表与不感兴趣历史均仅存储于你本机浏览器的脚本管理器本地存储中。
-- **最小权限原则**：仅在你主动操作或首页补位时通过浏览器原生登录态访问 B站 官方域名 `api.bilibili.com`，脚本绝不记录、打印或外传你的 Cookie 或账号信息。
+- **最小权限原则**：仅在你主动操作或首页补位时通过浏览器原生登录态访问 B站 官方域名 `api.bilibili.com`，脚本绝不记录、打印或外传你的 Cookie 或账号信息；仅当你主动点击油猴菜单中的「🔄 检查更新」时，才会向 `raw.githubusercontent.com` 请求一次脚本版本号。
 
 ---
 

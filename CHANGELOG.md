@@ -1,5 +1,12 @@
 # 更新日志（CHANGELOG）
 
+## v7.2.0（2026-12-29）
+
+### 新增与优化
+- **主动检查更新与元数据完善**：
+  - 补全标准 `@downloadURL` 与 `@updateURL` 脚本元数据，支持 Tampermonkey / Violentmonkey / ScriptCat 原生更新检测。
+  - 在油猴扩展菜单新增中英双语「🔄 检查更新 / 🔄 Check for Updates」入口，按需向 `raw.githubusercontent.com` 检查最新版本（无任何后台轮询），发现新版本时可一键跳转脚本直链触发管理器更新。
+
 ## v7.1.0（2026-12-27）
 
 ### 新增与体验升级

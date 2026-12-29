@@ -3,7 +3,7 @@
 // @name:zh-CN   B站终极净化引擎（零重复推荐 · WBI真翻页并发补位 · 原生直连反馈）
 // @name:zh      B站终极净化引擎（零重复推荐 · WBI真翻页并发补位 · 原生直连反馈）
 // @namespace    https://github.com/bili-purifier/bilibili-ultimate-purifier
-// @version      7.1.0
+// @version      7.2.0
 // @license      CC-BY-NC-SA-4.0
 // @description  Full-featured Bilibili web feed purifier & native negative feedback engine (EN/ZH bilingual, open-source non-commercial): 5-layer zero-duplicate recommendation engine (WBI signed paging refill, zero duplicate fallback, atomic concurrency reservation, initial SSR indexing, DOM dedup wall); dual quick-action buttons (× Not Interested / ⊘ Mute Creator) wired directly to Bilibili's official feedback API with true undo (Alt+Z) without consuming the 1,000-slot official blocklist; view & duration range filters, regex keywords, unlimited local creator blocklist, ad & charging-exclusive removal, cross-tab sync, JSON backup; zero network hooks & true hydration gate on video pages.
 // @description:zh-CN  B站网页端全功能纯净过滤与原生负反馈脚本（中英双语自适应 · 开源非商用）：五重零重复推荐引擎（WBI 真翻页并发补位 + 废除重复回填 + 并发原子占位 + 首屏入库 + 物理去重墙）；视频底部双极简快捷按钮（× 内容不感兴趣 / ⊘ 不想看此UP主）直连 B站 官方反馈接口，不占 1000 官方黑名单且支持官方真撤销（Alt+Z）；支持播放量与时长区间过滤、正则关键词、本地无限 UP 主屏蔽、去广告与充电专属、跨标签页同步与配置备份；播放页零网络钩子、真水合闸门、零顶栏冲突、弹幕零观测损耗
@@ -11,6 +11,8 @@
 // @author       B站净化引擎开源社区
 // @homepageURL  https://github.com/yinglongwu0222/bilibili-ultimate-purifier
 // @supportURL   https://github.com/yinglongwu0222/bilibili-ultimate-purifier/issues
+// @downloadURL  https://raw.githubusercontent.com/yinglongwu0222/bilibili-ultimate-purifier/main/bilibili-ultimate-purifier.user.js
+// @updateURL    https://raw.githubusercontent.com/yinglongwu0222/bilibili-ultimate-purifier/main/bilibili-ultimate-purifier.user.js
 // @match        https://www.bilibili.com/
 // @match        https://www.bilibili.com/?*
 // @match        https://www.bilibili.com/index.html*
@@ -21,7 +23,10 @@
 // @grant        GM_registerMenuCommand
 // @grant        GM_unregisterMenuCommand
 // @grant        GM_addValueChangeListener
+// @grant        GM_xmlhttpRequest
+// @grant        GM_openInTab
 // @grant        unsafeWindow
+// @connect      raw.githubusercontent.com
 // @run-at       document-start
 // ==/UserScript==
 
@@ -35,7 +40,9 @@
 
     // ==================== 0. 常量、配置校验与多版本无缝继承 ====================
 
-    const VERSION = '7.1.0';
+    const VERSION = '7.2.0';
+    const UPDATE_SCRIPT_URL = 'https://raw.githubusercontent.com/yinglongwu0222/bilibili-ultimate-purifier/main/bilibili-ultimate-purifier.user.js';
+    const UPDATE_HOMEPAGE_URL = 'https://github.com/yinglongwu0222/bilibili-ultimate-purifier';
     const STORAGE_MISSING = '__BILI_ULT_MISSING_SENTINEL__';
     const KEY_CONFIG = 'bili_ult7_config';
     const KEY_UPS = 'bili_ult7_ups';
@@ -209,6 +216,13 @@
             menuClearDedup: '🧹 Clear Dedup History & Refill Pool',
             menuResetDock: '📍 Reset Floating Dock Position',
             menuClearDismissed: '🗑 Clear Dismissed (×) Video History',
+            menuCheckUpdates: '🔄 Check for Updates',
+            updateChecking: 'Checking GitHub for updates...',
+            updateUpToDate: 'Already up to date (v{ver})',
+            updateAvailableToast: 'New version v{latest} available (current v{current})',
+            updateConfirmInstall: 'New version v{latest} is available (current: v{current}).\n\nOpen GitHub script URL to update now?',
+            updateFailed: 'Update check failed (network error or timeout)',
+            updateUnsupportedConfirm: 'Your userscript manager does not support online update checks.\n\nOpen GitHub repository to check manually?',
         }),
         zh: Object.freeze({
             appTitle: 'B站终极净化引擎',
@@ -353,6 +367,13 @@
             menuClearDedup: '🧹 清空去重记录与余数池',
             menuResetDock: '📍 重置悬浮胶囊位置',
             menuClearDismissed: '🗑 清空已点 × 屏蔽的视频历史',
+            menuCheckUpdates: '🔄 检查更新',
+            updateChecking: '正在检查 GitHub 最新版本…',
+            updateUpToDate: '当前已是最新版本（v{ver}）',
+            updateAvailableToast: '发现新版本 v{latest}（当前 v{current}）',
+            updateConfirmInstall: '发现新版本 v{latest}（当前版本 v{current}）。\n\n是否立即打开 GitHub 脚本链接更新？',
+            updateFailed: '检查更新失败（网络异常或超时）',
+            updateUnsupportedConfirm: '当前脚本管理器不支持在线检查更新。\n\n是否打开 GitHub 仓库手动查看？',
         }),
     });
 
@@ -3981,6 +4002,90 @@
         else begin();
     }
 
+    let updateCheckInFlight = false;
+
+    function compareSemverStrings(a, b) {
+        const pa = String(a || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+        const pb = String(b || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+        const len = Math.max(pa.length, pb.length, 3);
+        for (let i = 0; i < len; i++) {
+            const va = pa[i] || 0;
+            const vb = pb[i] || 0;
+            if (va !== vb) return va > vb ? 1 : -1;
+        }
+        return 0;
+    }
+
+    function parseRemoteUserscriptVersion(sourceText) {
+        if (typeof sourceText !== 'string' || !sourceText) return null;
+        const match = sourceText.slice(0, 4096).match(/^\s*\/\/\s*@version\s+v?(\d+(?:\.\d+){1,3})\b/mi);
+        return match ? match[1] : null;
+    }
+
+    function openUpdateUrl(url) {
+        try {
+            if (typeof GM_openInTab === 'function') {
+                GM_openInTab(url, { active: true, insert: true, setParent: true });
+                return;
+            }
+        } catch (_) {}
+        try { window.open(url, '_blank', 'noopener,noreferrer'); } catch (_) {}
+    }
+
+    function checkForScriptUpdates() {
+        if (updateCheckInFlight) {
+            showToast(t('updateChecking'), { tone: 'normal', duration: 1800 });
+            return;
+        }
+        if (typeof GM_xmlhttpRequest !== 'function') {
+            if (window.confirm(t('updateUnsupportedConfirm'))) {
+                openUpdateUrl(UPDATE_HOMEPAGE_URL);
+            }
+            return;
+        }
+        updateCheckInFlight = true;
+        showToast(t('updateChecking'), { tone: 'normal', duration: 2200 });
+        try {
+            GM_xmlhttpRequest({
+                method: 'GET',
+                url: `${UPDATE_SCRIPT_URL}?t=${Date.now()}`,
+                timeout: 10000,
+                headers: { 'Cache-Control': 'no-cache' },
+                onload(resp) {
+                    updateCheckInFlight = false;
+                    const remoteVer = (resp && resp.status >= 200 && resp.status < 300)
+                        ? parseRemoteUserscriptVersion(resp.responseText)
+                        : null;
+                    if (!remoteVer) {
+                        showToast(t('updateFailed'), { tone: 'warn', duration: 3200 });
+                        return;
+                    }
+                    if (compareSemverStrings(remoteVer, VERSION) > 0) {
+                        showToast(t('updateAvailableToast', { latest: remoteVer, current: VERSION }), { tone: 'success', duration: 5000 });
+                        setTimeout(() => {
+                            if (window.confirm(t('updateConfirmInstall', { latest: remoteVer, current: VERSION }))) {
+                                openUpdateUrl(UPDATE_SCRIPT_URL);
+                            }
+                        }, 80);
+                    } else {
+                        showToast(t('updateUpToDate', { ver: VERSION }), { tone: 'success', duration: 2800 });
+                    }
+                },
+                onerror() {
+                    updateCheckInFlight = false;
+                    showToast(t('updateFailed'), { tone: 'warn', duration: 3200 });
+                },
+                ontimeout() {
+                    updateCheckInFlight = false;
+                    showToast(t('updateFailed'), { tone: 'warn', duration: 3200 });
+                },
+            });
+        } catch (_) {
+            updateCheckInFlight = false;
+            showToast(t('updateFailed'), { tone: 'warn', duration: 3200 });
+        }
+    }
+
     function registerMenuCommands() {
         if (typeof GM_unregisterMenuCommand === 'function') {
             for (const id of registeredMenuIds) {
@@ -4000,6 +4105,7 @@
         addCmd(t('menuClearDedup'), clearDedupAndPool);
         addCmd(t('menuResetDock'), resetDockPosition);
         addCmd(t('menuClearDismissed'), clearDismissedHistory);
+        addCmd(t('menuCheckUpdates'), checkForScriptUpdates);
     }
 
     registerMenuCommands();
